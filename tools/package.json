@@ -1,0 +1,6 @@
+{
+  "name": "golden-hour-ride-tools",
+  "private": true,
+  "description": "Only for tools/prepare_deer.mjs; the course builders are Python.",
+  "dependencies": { "@gltf-transform/core": "4.1.1", "@gltf-transform/functions": "4.1.1" }
+}

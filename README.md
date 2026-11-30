@@ -38,6 +38,7 @@ Then open http://localhost:8791/.
 - Gempen aerial photo, buildings and trees: SWISSIMAGE, swissBUILDINGS3D 3.0 and swissSURFACE3D © swisstopo, open data.
 - Roads, woodland and field boundaries: © OpenStreetMap contributors, ODbL.
 - 3D engine: Three.js (MIT), loaded from jsDelivr.
+- The deer: Quaternius, Ultimate Animated Animals, CC0 (public domain); `assets/deer.glb` is made from it by `tools/prepare_deer.mjs`, and `assets/deer-LICENSE.txt` is the pack's licence.
 
 ## Licence
 
