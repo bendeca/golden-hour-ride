@@ -149,6 +149,7 @@
       <label for="s-erg">ERG mode</label><div><input id="s-erg" type="checkbox"> <input id="s-ergw" type="number" min="50" max="600" step="5"> <span class="val">W the trainer holds, whatever the road does</span></div>
       <label for="s-ftp">FTP</label><div><input id="s-ftp" type="number" min="80" max="500" step="5"> <span class="val">W, the power you could hold for about an hour; workouts are set from it</span></div>
       <label>Workout</label><div><button class="pick" id="s-wkbtn">Choose a workout…</button><div class="wkab" id="s-wkab"></div></div>
+      <label for="s-auto">Auto-pause</label><div><input id="s-auto" type="checkbox"> <span class="val">pause when the watts drop to 0, carry on when you pedal</span></div>
       <label for="s-xmas">Christmas</label><div><input id="s-xmas" type="checkbox"> <span class="val">snow, dusk and lights in the trees (valley only)</span></div>
       <label>Scenery mode</label><div class="seg" id="s-scn"><button data-v="">Off</button><button data-v="1">On</button><button data-v="nobars">On, no handlebars</button></div>
     </div>
@@ -354,7 +355,7 @@ const wkMinutes = w => Math.round(w.steps.reduce((a, s) => a + s[0], 0));
     const get = (k, d) => { try { const v = localStorage.getItem('golden-hour-ride-' + k); return v === null ? d : v; } catch { return d; } };
     const put = (k, v) => { try { localStorage.setItem('golden-hour-ride-' + k, String(v)); } catch {} };
     const lab = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
-    const set = { weather: get('weather', 'golden'), hills: +get('hills', 50), maxhr: +get('maxhr', 190), xmas: get('christmas', '0') === '1', scenery: get('scenery', ''), erg: get('erg', '0') === '1', ergw: +get('ergw', 200), ftp: +get('ftp', 200), wk: get('workout', '') };
+    const set = { weather: get('weather', 'golden'), hills: +get('hills', 50), maxhr: +get('maxhr', 190), xmas: get('christmas', '0') === '1', scenery: get('scenery', ''), erg: get('erg', '0') === '1', ergw: +get('ergw', 200), ftp: +get('ftp', 200), wk: get('workout', ''), auto: get('autopause', '1') !== '0' };
     const seg = (id, items, cur, pick) => {
       const el = $(id); el.innerHTML = '';
       for (const [v, label] of items) {
@@ -407,6 +408,7 @@ const wkMinutes = w => Math.round(w.steps.reduce((a, s) => a + s[0], 0));
     $('s-wkbtn').onclick = () => { grid(); $('wkpick').hidden = false; $('wkpick').scrollTop = 0; };
     $('wp-close').onclick = () => $('wkpick').hidden = true;
     addEventListener('keydown', e => { if (e.key === 'Escape') $('wkpick').hidden = true; });
+    $('s-auto').checked = set.auto; $('s-auto').onchange = e => set.auto = e.target.checked;
     $('s-xmas').checked = set.xmas; $('s-xmas').onchange = e => set.xmas = e.target.checked;
     const list = [['valley', { name: 'Valley', about: 'An invented mountain valley in the evening sun · a loop, gentle climbs' }], ...Object.entries(COURSES)];
     for (const [key, c] of list) {
@@ -414,7 +416,7 @@ const wkMinutes = w => Math.round(w.steps.reduce((a, s) => a + s[0], 0));
       b.innerHTML = `<div><div class="nm"></div><div class="ab"></div></div><span class="go">Ride ›</span>`;
       b.querySelector('.nm').textContent = c.name; b.querySelector('.ab').textContent = c.about;
       b.onclick = () => {
-        put('weather', set.weather); put('hills', set.hills); put('maxhr', set.maxhr); put('christmas', set.xmas ? 1 : 0); put('scenery', set.scenery); put('erg', set.erg ? 1 : 0); put('ergw', set.ergw); put('ftp', set.ftp); put('workout', set.wk);
+        put('weather', set.weather); put('hills', set.hills); put('maxhr', set.maxhr); put('christmas', set.xmas ? 1 : 0); put('scenery', set.scenery); put('erg', set.erg ? 1 : 0); put('ergw', set.ergw); put('ftp', set.ftp); put('workout', set.wk); put('autopause', set.auto ? 1 : 0);
         const p = new URLSearchParams({ course: key, weather: set.weather });
         if (set.xmas && key === 'valley') p.set('theme', 'christmas');
         if (set.wk) p.set('workout', set.wk);
@@ -1842,11 +1844,27 @@ const REC = { state: 'ready', t0: 0, moving: 0, pts: [], saved: false };
     if (n === 'riding' && REC.state !== 'riding') ERG.rampAt = performance.now();     // from a standstill: ease ERG back in
     REC.state = n;
     $('go').hidden = n !== 'ready'; $('rec').hidden = n === 'ready' || n === 'done'; $('fin').hidden = n === 'ready' || n === 'done';
-    $('rec').textContent = n === 'paused' ? 'Resume' : 'Pause'; $('rec').classList.toggle('on', n === 'paused');
+    $('rec').textContent = n === 'paused' ? (REC.auto ? 'Auto-paused: pedal to go' : 'Resume') : 'Pause'; $('rec').classList.toggle('on', n === 'paused');
     $('done').hidden = n !== 'done';
   };
   const start = () => { if (REC.state === 'ready') { REC.t0 = Date.now(); REC.d0 = st.dist; } setState('riding'); };
-  const pause = () => setState(REC.state === 'riding' ? 'paused' : 'riding');
+  const pause = () => { REC.auto = false; setState(REC.state === 'riding' ? 'paused' : 'riding'); };
+  // Auto-pause: no watts for 3 s pauses the ride; pedalling again (10 W for a second) carries on. Only a pause it made
+  // itself is undone by pedalling. On unless turned off on the landing page (or ?autopause=0).
+  let AUTO = true; try { AUTO = localStorage.getItem('golden-hour-ride-autopause') !== '0'; } catch {}
+  if (new URLSearchParams(location.search).get('autopause') === '0') AUTO = false;
+  let zeroSince = 0, liveSince = 0;
+  setInterval(() => {
+    if (!AUTO || SCENERY !== null) return;
+    const now = performance.now(), w = st.target;              // the power coming in (the trainer's reading, or the slider)
+    if (REC.state === 'riding') {
+      zeroSince = w < 1 ? zeroSince || now : 0;
+      if (zeroSince && now - zeroSince > 3000) { REC.auto = true; zeroSince = 0; setState('paused'); }
+    } else if (REC.state === 'paused' && REC.auto) {
+      liveSince = w >= 10 ? liveSince || now : 0;
+      if (liveSince && now - liveSince > 1000) { REC.auto = false; liveSince = 0; setState('riding'); }
+    }
+  }, 250);
   const finish = () => {
     if (REC.state === 'ready') return;
     setState('done');
