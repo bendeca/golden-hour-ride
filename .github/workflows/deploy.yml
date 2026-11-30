@@ -1,0 +1,75 @@
+# Deploy the ride to the web server on every push to main (or by hand: Actions → Deploy → Run workflow).
+# Uploads with rsync over SSH, so only changed files are sent. The server details live in the repository's
+# secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH   the server, the SSH account, and the folder the site is served from
+#   DEPLOY_SSH_KEY                          the private half of a key whose public half is in that account's authorized_keys
+#   DEPLOY_KNOWN_HOSTS                      the output of: ssh-keyscan -p <port> <host>  (so we only ever talk to the real server)
+#   DEPLOY_PORT (optional, default 22), DEPLOY_URL (optional: the site's address, checked after uploading)
+# Careful: --delete removes anything in DEPLOY_PATH that is not part of the site. Use a folder for the ride only.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the server is set up
+        id: cfg
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then echo "::notice::No DEPLOY_HOST secret yet: nothing deployed (see README, Hosting and deploying)"; echo "ok=false" >> "$GITHUB_OUTPUT"
+          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ok == 'true'
+
+      - name: Set up SSH
+        if: steps.cfg.outputs.ok == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then echo "::error::DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets are needed"; exit 1; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload with rsync
+        if: steps.cfg.outputs.ok == 'true'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DEST: ${{ secrets.DEPLOY_PATH }}
+          PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$DEST" ]; then echo "::error::DEPLOY_HOST, DEPLOY_USER and DEPLOY_PATH secrets are needed"; exit 1; fi
+          rsync -az --delete --delete-excluded --itemize-changes --exclude-from=.deployignore \
+            -e "ssh -p $PORT -i $HOME/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            ./ "$USER@$HOST:${DEST%/}/"
+
+      - name: Check the site answers
+        if: steps.cfg.outputs.ok == 'true'
+        env:
+          URL: ${{ secrets.DEPLOY_URL }}
+        run: |
+          if [ -z "$URL" ]; then echo "DEPLOY_URL not set: skipping the check"; exit 0; fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL")
+          echo "$URL answered $code"
+          [ "$code" = 200 ] || { echo "::error::$URL answered $code"; exit 1; }
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy

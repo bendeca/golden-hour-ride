@@ -31,6 +31,27 @@ Then open http://localhost:8791/.
 - `assets/` – textures and course data. `textures.js` is an embedded copy of the textures, used only when the page is opened straight from disk.
 - `tools/` – scripts that build the course data. `build_leckhampton.py` and `build_leckhampton_osm.py` build Leckhampton. `build_course.py <course>` builds a Swiss course's road and terrain, then `build_course_world.py <course>` its present-day world (`assets/<course>_ortho.jpg` and `assets/<course>_world.js`); they share `swisstopo.py`, need `pip3 install tifffile imagecodecs numpy pillow`, and keep their downloads in `tools/.cache/` (the world build reads about 2.5 GB the first time, but keeps only what it uses). `build_course_roads.py <course>` adds the other roads (`assets/<course>_roads.js`), taking only the roads layer out of the national swissTLM3D download (`swisstlm.py`). `build_course_osm.py` is the OpenStreetMap version, for a Swiss course without the world files.
 
+## Hosting and deploying
+
+The ride is static files, so any web server will do (PHP is not needed). It must be served over **https**: Web Bluetooth (trainer and heart-rate strap) and voice control only work on secure pages.
+
+Every push to `main` deploys it with GitHub Actions (`.github/workflows/deploy.yml`): rsync over SSH sends only what changed. `.deployignore` lists what stays behind (`tools/`, `assets/textures.js`, the git files), so about 31 MB goes up. `.htaccess` sets compression, caching and the `.glb` file type on Apache.
+
+One-time setup:
+
+1. Make a key for deploying, on your own computer: `ssh-keygen -t ed25519 -f deploy_key -N ''`.
+2. Add `deploy_key.pub` to `~/.ssh/authorized_keys` of the server account that may write the site's folder.
+3. In the repository's Settings → Secrets and variables → Actions, add:
+   - `DEPLOY_HOST`: the server's name, e.g. `example.com`
+   - `DEPLOY_USER`: the SSH account
+   - `DEPLOY_PATH`: the folder the site is served from, e.g. `/var/www/ride` or `public_html/ride`
+   - `DEPLOY_SSH_KEY`: the contents of `deploy_key` (the private half)
+   - `DEPLOY_KNOWN_HOSTS`: the output of `ssh-keyscan -p 22 example.com`
+   - optional: `DEPLOY_PORT` (if not 22) and `DEPLOY_URL` (the site's address, checked after each deploy)
+4. Push to `main`, or run it from Actions → Deploy → Run workflow.
+
+**Careful:** the deploy mirrors the site into `DEPLOY_PATH` and deletes anything else in that folder. Give the ride a folder of its own.
+
 ## Credits
 
 - Textures: Poly Haven (CC0).

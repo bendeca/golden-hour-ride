@@ -1,0 +1,36 @@
+# Apache settings for the ride (deployed with the site). Each block only applies if its module is there.
+
+DirectoryIndex index.html
+
+<IfModule mod_mime.c>
+  AddType model/gltf-binary .glb
+  AddType application/javascript .js
+</IfModule>
+
+# Compress text and the 3D model: the course files are base64 data and shrink a good deal.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json model/gltf-binary
+</IfModule>
+
+# The page is loaded fresh each time, so a new version reaches riders at once; everything in assets/ is kept for a
+# year: the page asks for course files as ?v=<n> and raises n when they change.
+<IfModule mod_headers.c>
+  <FilesMatch "^index\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <If "%{REQUEST_URI} =~ m#/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>
+
+# Build scripts are never needed on the server; if they were uploaded by hand, keep them private.
+<IfModule mod_alias.c>
+  RedirectMatch 404 /tools(/|$)
+</IfModule>
+
+# Web Bluetooth (trainer, heart-rate strap) and voice control only work on https. To send http visitors there:
+# <IfModule mod_rewrite.c>
+#   RewriteEngine On
+#   RewriteCond %{HTTPS} !=on
+#   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+# </IfModule>

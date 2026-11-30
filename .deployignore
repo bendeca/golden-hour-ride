@@ -1,0 +1,11 @@
+# Not uploaded to the web server (rsync exclude list, used by .github/workflows/deploy.yml)
+.git/
+.github/
+.claude/
+tools/
+assets/textures.js
+README.md
+LICENSE
+.gitignore
+.deployignore
+.DS_Store
