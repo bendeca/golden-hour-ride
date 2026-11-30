@@ -4,7 +4,7 @@
 #     SSH_USER          the SSH account on the server
 #     SSH_PRIVATE_KEY   the private half of a key whose public half is in that account's authorized_keys
 #   Variables (public):
-#     DEPLOY_HOST          the server, e.g. example.com
+#     DEPLOY_HOST          optional: the server, if not lionsden.ch
 #     DEPLOY_PATH          the folder the site is served from, e.g. /var/www/ride or public_html/ride
 #     DEPLOY_KNOWN_HOSTS   the output of: ssh-keyscan -p <port> <host>  (so we only ever talk to the real server)
 #     DEPLOY_PORT          optional, default 22
@@ -32,9 +32,9 @@ jobs:
       - name: Check the server is set up
         id: cfg
         env:
-          HOST: ${{ vars.DEPLOY_HOST }}
+          HAS_KEY: ${{ secrets.SSH_PRIVATE_KEY != '' }}
         run: |
-          if [ -z "$HOST" ]; then echo "::notice::No DEPLOY_HOST variable yet: nothing deployed (see README, Hosting and deploying)"; echo "ok=false" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_KEY" != true ]; then echo "::notice::No SSH_PRIVATE_KEY secret yet: nothing deployed (see README, Hosting and deploying)"; echo "ok=false" >> "$GITHUB_OUTPUT"
           else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
       - name: Upload with rsync
         if: steps.cfg.outputs.ok == 'true'
         env:
-          HOST: ${{ vars.DEPLOY_HOST }}
+          HOST: ${{ vars.DEPLOY_HOST || 'lionsden.ch' }}
           USER: ${{ secrets.SSH_USER }}
           DEST: ${{ vars.DEPLOY_PATH }}
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
