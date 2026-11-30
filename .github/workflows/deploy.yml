@@ -1,16 +1,13 @@
-# Deploy the ride to the web server on every push to main (or by hand: Actions → Deploy → Run workflow).
-# Uploads with rsync over SSH, so only changed files are sent. Settings → Secrets and variables → Actions:
-#   Secrets (private):
-#     SSH_USER          the SSH account on the server
-#     SSH_PRIVATE_KEY   the private half of a key whose public half is in that account's authorized_keys
-#   Variables (public):
-#     DEPLOY_HOST          optional: the server, if not lionsden.ch
-#     DEPLOY_PATH          optional: the folder the site is served from, if not lionsdench/justride (relative to the SSH account's home)
-#     DEPLOY_KNOWN_HOSTS   the output of: ssh-keyscan -p <port> <host>  (so we only ever talk to the real server)
-#     DEPLOY_PORT          optional, default 22
-#     DEPLOY_URL           optional: the site's address, checked after uploading
-# Careful: --delete removes anything in DEPLOY_PATH that is not part of the site. Use a folder for the ride only.
 name: Deploy
+
+# Checks and packages every push to main, then copies the release to the server over
+# SSH and switches to it. Can also be started by hand from the Actions tab.
+#
+# Server settings are below in the deploy job's env. The only secrets, in
+# Settings → Environments → production → Secrets:
+#   SSH_PRIVATE_KEY  private key whose public key is in the account's ~/.ssh/authorized_keys
+#   SSH_USER         SSH account on the server
+# The server's host keys are pinned in deploy/known_hosts.
 
 on:
   push:
@@ -21,61 +18,116 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - name: Check the server is set up
-        id: cfg
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the page script
+        run: |
+          python3 - <<'PY'
+          s = open('index.html').read(); a = s.index('<script type="module">') + len('<script type="module">'); b = s.index('</script>', a)
+          open('/tmp/page.mjs', 'w').write(s[a:b])
+          PY
+          node --check /tmp/page.mjs
+
+      - name: Package release
+        run: deploy/package.sh release.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release.tar.gz
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      SSH_HOST: lionsden.ch
+      SSH_PORT: '22'
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: lionsdench/justride # relative to the SSH user's home directory; the site is served from app/ inside it
+      APP_URL: '' # the ride's address once a (sub)domain points at lionsdench/justride/app, e.g. https://ride.lionsden.ch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+
+      # Until the secrets exist the deployment is skipped with a warning instead of failing.
+      - name: Check configuration
+        id: config
         env:
           HAS_KEY: ${{ secrets.SSH_PRIVATE_KEY != '' }}
         run: |
-          if [ "$HAS_KEY" != true ]; then echo "::notice::No SSH_PRIVATE_KEY secret yet: nothing deployed (see README, Hosting and deploying)"; echo "ok=false" >> "$GITHUB_OUTPUT"
-          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
-
-      - uses: actions/checkout@v4
-        if: steps.cfg.outputs.ok == 'true'
+          missing=()
+          [ "$HAS_KEY" = true ] || missing+=(SSH_PRIVATE_KEY)
+          [ -n "$SSH_USER" ] || missing+=(SSH_USER)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning::Deployment skipped: add ${missing[*]} under Settings → Environments → production → Secrets."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up SSH
-        if: steps.cfg.outputs.ok == 'true'
+        if: steps.config.outputs.ready == 'true'
         env:
-          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          if [ -z "$SSH_KEY" ]; then echo "::error::The SSH_PRIVATE_KEY secret is needed"; exit 1; fi
-          if [ -z "$KNOWN_HOSTS" ]; then echo "::error::The DEPLOY_KNOWN_HOSTS variable is needed"; exit 1; fi
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cp deploy/known_hosts ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host server
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          CONFIG
 
-      - name: Upload with rsync
-        if: steps.cfg.outputs.ok == 'true'
-        env:
-          HOST: ${{ vars.DEPLOY_HOST || 'lionsden.ch' }}
-          USER: ${{ secrets.SSH_USER }}
-          DEST: ${{ vars.DEPLOY_PATH || 'lionsdench/justride' }}
-          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      - name: Upload release
+        if: steps.config.outputs.ready == 'true'
         run: |
-          if [ -z "$USER" ]; then echo "::error::The SSH_USER secret is needed"; exit 1; fi
-          if [ -z "$DEST" ]; then echo "::error::The DEPLOY_PATH variable is needed"; exit 1; fi
-          rsync -az --delete --delete-excluded --itemize-changes --exclude-from=.deployignore \
-            -e "ssh -p $PORT -i $HOME/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
-            ./ "$USER@$HOST:${DEST%/}/"
+          release="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+          ssh server "mkdir -p '$DEPLOY_PATH/incoming'"
+          scp -q release.tar.gz "server:$DEPLOY_PATH/incoming/$release.tar.gz"
+          scp -q deploy/remote-deploy.sh "server:$DEPLOY_PATH/incoming/remote-deploy.sh"
 
-      - name: Check the site answers
-        if: steps.cfg.outputs.ok == 'true'
-        env:
-          URL: ${{ vars.DEPLOY_URL }}
+      - name: Activate release
+        if: steps.config.outputs.ready == 'true'
         run: |
-          if [ -z "$URL" ]; then echo "DEPLOY_URL not set: skipping the check"; exit 0; fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL")
-          echo "$URL answered $code"
-          [ "$code" = 200 ] || { echo "::error::$URL answered $code"; exit 1; }
+          ssh server "bash '$DEPLOY_PATH/incoming/remote-deploy.sh' '$DEPLOY_PATH' '$RELEASE' '$DEPLOY_PATH/incoming/$RELEASE.tar.gz'"
 
-      - name: Remove the key
+      - name: Health check
+        if: steps.config.outputs.ready == 'true' && env.APP_URL != ''
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "${APP_URL%/}/" | grep -q 'Golden Hour Ride'; then echo "${APP_URL%/}/ answers"; exit 0; fi
+            sleep 3
+          done
+          echo "::error::${APP_URL%/}/ did not answer with the ride"
+          exit 1
+
+      - name: Remove SSH key
         if: always()
-        run: rm -f ~/.ssh/id_deploy
+        run: rm -rf ~/.ssh

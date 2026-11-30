@@ -35,20 +35,16 @@ Then open http://localhost:8791/.
 
 The ride is static files, so any web server will do (PHP is not needed). It must be served over **https**: Web Bluetooth (trainer and heart-rate strap) and voice control only work on secure pages.
 
-Every push to `main` deploys it with GitHub Actions (`.github/workflows/deploy.yml`): rsync over SSH sends only what changed. `.deployignore` lists what stays behind (`tools/`, `assets/textures.js`, the git files), so about 31 MB goes up. `.htaccess` sets compression, caching and the `.glb` file type on Apache.
+Every push to `main` deploys it with GitHub Actions (`.github/workflows/deploy.yml`), set up like the lionsden repository's:
 
-One-time setup:
+- **build** checks the page script and packs the release (`deploy/package.sh`: `index.html`, `.htaccess` and `assets/`, without `tools/` and the 21 MB `assets/textures.js`; about 29 MB).
+- **deploy** copies it over SSH to `lionsden.ch` and switches to it there (`deploy/remote-deploy.sh`): the new version is unpacked as `app.new` next to the live `app/` and swapped in at the end, so nobody sees a half-copied site. The server's host keys are pinned in `deploy/known_hosts`.
 
-The site is deployed to `lionsden.ch`, into `lionsdench/justride` in the SSH account's home folder (the variables `DEPLOY_HOST` and `DEPLOY_PATH` can point it elsewhere).
+The server settings are in the deploy job's `env` in the workflow: `SSH_HOST` (lionsden.ch), `SSH_PORT`, `DEPLOY_PATH` (`lionsdench/justride`, from the SSH account's home folder) and `APP_URL` (the ride's address, for the check after each deploy; empty until it has one). The site is served from **`lionsdench/justride/app`**: point a domain or subdomain's document root there.
 
-1. Make a key for deploying, on your own computer: `ssh-keygen -t ed25519 -f deploy_key -N ''`.
-2. Add `deploy_key.pub` to `~/.ssh/authorized_keys` of the server account that may write the site's folder.
-3. In the repository's Settings → Secrets and variables → Actions:
-   - **Secrets** (kept private): `SSH_USER`, the SSH account; `SSH_PRIVATE_KEY`, the contents of `deploy_key` (the private half).
-   - **Variables** (public): `DEPLOY_KNOWN_HOSTS`, the output of `ssh-keyscan -p 22 lionsden.ch`; optional: `DEPLOY_PORT` (if not 22) and `DEPLOY_URL` (the site's address, checked after each deploy).
-4. Push to `main`, or run it from Actions → Deploy → Run workflow.
+The only secrets, in Settings → Environments → **production** → Secrets: `SSH_USER` and `SSH_PRIVATE_KEY` (the same account and key as lionsden's deployment will do). Until both exist, each push skips the deployment with a warning instead of failing.
 
-**Careful:** the deploy mirrors the site into `DEPLOY_PATH` and deletes anything else in that folder. Give the ride a folder of its own.
+`.htaccess` sets compression, caching (a year for `assets/`, none for the page) and the `.glb` file type on Apache.
 
 ## Credits
 

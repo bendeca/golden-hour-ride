@@ -1,0 +1,5 @@
+# Host keys of the production server (public data, from: ssh-keyscan -p 22 lionsden.ch).
+# The deployment only connects when the server presents one of these keys.
+lionsden.ch ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDJePnGWywV45+yJy/bpT4pT4C/9Ki/sXPXJifA5iOGA7V8UqS0GeldXNB3kMnsE+ah2T4hBmUnL8b+v/ZHfb4NIRBwF6JfhtSEUwCEuZV/3fPAXb2/1zbcSVzWciuA+/K3AwXeGTEXKhyqiHZkjEjuBfyDaGskAFKUL9/GsXtexsF0ZPkDk2/WVk1YQYOoK0rPFAvZNOKsexMVqVGuFpseFyVlr8qOxv0FgdCTHG/VRmQa0bSSjfS9TfUzyyt3gd5tfxDQPDLFn254fTiCzAdiau61Nrqgoa6m93vI4BMx0+ZtYB4bcQcbd0DQghkKMp2dyPBhhK5yM7JuzJS9lkS1
+lionsden.ch ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCyi2AorIXA0fb4uECkXKrwpUHEQOUJHP26Az9qoq6MuaBPZBdDUGpMoEKTC8WscTQro2z6mn8ZIQlaXiFxPxdg=
+lionsden.ch ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA2J4kTFEGzkr9WUeEacnvijxpedCFGQQlJtUoTK/DyS
