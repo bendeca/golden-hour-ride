@@ -2018,7 +2018,9 @@ let wkRun = null;
     };
     const show = () => {
       const i = stepAt(t), s = steps[i], f = (t - starts[i]) / s.d, p = pct(s, f), w = watts(p);
-      if (w !== lastW) { lastW = w; setErg(true, w, false); }
+      // the workout drives ERG: put it back if anything changed it (the start-up's saved setting, a click on ERG, the slider)
+      if (w !== lastW || !ERG.on || ERG.w !== w) { lastW = w; setErg(true, w, false); }
+      if (!st.trainer && st.target !== w) setTarget(w);       // no trainer: the ride holds the step's power
       $('wk-now').textContent = `${s.label} · ${Math.round(p)} % · ${w} W`;
       $('wk-left').textContent = fmt(starts[i] + s.d - t);
       const n = steps[i + 1];
@@ -2194,7 +2196,7 @@ $('bt').addEventListener('click', async () => {
 });
 btLabel();
 setHills(HILLS * 100);
-setErg(ERG.on, ERG.w);
+if (wkRun) wkRun.show(); else setErg(ERG.on, ERG.w);         // a workout sets ERG itself; otherwise the saved setting
 
 /* Heart-rate strap or watch: the standard Heart Rate service, read only. A separate device from the trainer,
    with its own button; remembered and reconnected the same way. */
