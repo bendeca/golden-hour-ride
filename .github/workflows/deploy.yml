@@ -5,7 +5,7 @@
 #     SSH_PRIVATE_KEY   the private half of a key whose public half is in that account's authorized_keys
 #   Variables (public):
 #     DEPLOY_HOST          optional: the server, if not lionsden.ch
-#     DEPLOY_PATH          the folder the site is served from, e.g. /var/www/ride or public_html/ride
+#     DEPLOY_PATH          optional: the folder the site is served from, if not lionsdench/justride (relative to the SSH account's home)
 #     DEPLOY_KNOWN_HOSTS   the output of: ssh-keyscan -p <port> <host>  (so we only ever talk to the real server)
 #     DEPLOY_PORT          optional, default 22
 #     DEPLOY_URL           optional: the site's address, checked after uploading
@@ -57,7 +57,7 @@ jobs:
         env:
           HOST: ${{ vars.DEPLOY_HOST || 'lionsden.ch' }}
           USER: ${{ secrets.SSH_USER }}
-          DEST: ${{ vars.DEPLOY_PATH }}
+          DEST: ${{ vars.DEPLOY_PATH || 'lionsdench/justride' }}
           PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: |
           if [ -z "$USER" ]; then echo "::error::The SSH_USER secret is needed"; exit 1; fi

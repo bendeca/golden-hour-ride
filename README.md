@@ -39,13 +39,13 @@ Every push to `main` deploys it with GitHub Actions (`.github/workflows/deploy.y
 
 One-time setup:
 
-The site is deployed to `lionsden.ch` (a `DEPLOY_HOST` variable can point it elsewhere).
+The site is deployed to `lionsden.ch`, into `lionsdench/justride` in the SSH account's home folder (the variables `DEPLOY_HOST` and `DEPLOY_PATH` can point it elsewhere).
 
 1. Make a key for deploying, on your own computer: `ssh-keygen -t ed25519 -f deploy_key -N ''`.
 2. Add `deploy_key.pub` to `~/.ssh/authorized_keys` of the server account that may write the site's folder.
 3. In the repository's Settings → Secrets and variables → Actions:
    - **Secrets** (kept private): `SSH_USER`, the SSH account; `SSH_PRIVATE_KEY`, the contents of `deploy_key` (the private half).
-   - **Variables** (public): `DEPLOY_PATH`, the folder the site is served from, e.g. `/var/www/ride` or `public_html/ride`; `DEPLOY_KNOWN_HOSTS`, the output of `ssh-keyscan -p 22 lionsden.ch`; optional: `DEPLOY_PORT` (if not 22) and `DEPLOY_URL` (the site's address, checked after each deploy).
+   - **Variables** (public): `DEPLOY_KNOWN_HOSTS`, the output of `ssh-keyscan -p 22 lionsden.ch`; optional: `DEPLOY_PORT` (if not 22) and `DEPLOY_URL` (the site's address, checked after each deploy).
 4. Push to `main`, or run it from Actions → Deploy → Run workflow.
 
 **Careful:** the deploy mirrors the site into `DEPLOY_PATH` and deletes anything else in that folder. Give the ride a folder of its own.
