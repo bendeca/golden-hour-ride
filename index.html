@@ -2389,6 +2389,72 @@ addEventListener('pointerdown', startAudio); addEventListener('keydown', startAu
 const INERTIA = 0.35;
 const MASS = 80, LANE = (COURSES[COURSE] && COURSES[COURSE].left ? -1 : 1) * 1.75, clock = new THREE.Clock();   // keep right, except on English roads
 const pose = mkPose(), ahead = mkPose(), probe = mkPose(), look = new V3(), sunNdc = new V3(), fwd = new V3();
+/* ---------- easter egg: now and then a roe deer bounds across the road ahead (about once in 30 minutes; or press D) ---------- */
+const deer = (() => {
+  const coat = new THREE.MeshStandardMaterial({ color: 0x8b5a32, roughness: 0.9 }), pale = new THREE.MeshStandardMaterial({ color: 0xe9ddc8, roughness: 0.9 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.7 }), horn = new THREE.MeshStandardMaterial({ color: 0x6b5640, roughness: 0.8 });
+  const mesh = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = 0.78;     // a roe deer, facing +x: 1.1 m long, 0.75 m at the shoulder
+  mesh(new THREE.SphereGeometry(0.5, 14, 10).scale(1.15, 0.52, 0.44), coat, 0, 0, 0, body);
+  mesh(new THREE.SphereGeometry(0.2, 10, 8).scale(1, 0.75, 0.9), pale, -0.5, -0.02, 0, body);                  // the white rump patch
+  const neck = new THREE.Group(); neck.position.set(0.42, 0.12, 0); neck.rotation.z = -0.75; body.add(neck);
+  mesh(new THREE.CylinderGeometry(0.075, 0.11, 0.48, 8).translate(0, 0.22, 0), coat, 0, 0, 0, neck);
+  const head = new THREE.Group(); head.position.set(0, 0.46, 0); head.rotation.z = 0.95; neck.add(head);
+  mesh(new THREE.SphereGeometry(0.1, 10, 8).scale(1.5, 0.85, 0.8), coat, 0.06, 0, 0, head);
+  mesh(new THREE.ConeGeometry(0.055, 0.14, 8).rotateZ(-Math.PI / 2), coat, 0.21, -0.02, 0, head);
+  mesh(new THREE.SphereGeometry(0.03, 6, 5), dark, 0.28, -0.02, 0, head);                                       // nose
+  for (const sd of [-1, 1]) {
+    mesh(new THREE.SphereGeometry(0.018, 6, 5), dark, 0.11, 0.04, sd * 0.07, head);                             // eyes
+    mesh(new THREE.ConeGeometry(0.045, 0.14, 6).rotateX(sd * 0.5), coat, -0.03, 0.12, sd * 0.07, head);         // ears
+    const a = mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5).translate(0, 0.11, 0), horn, 0.0, 0.08, sd * 0.035, head);   // a young buck's antlers
+    a.rotation.x = sd * 0.15; mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.08, 4).translate(0, 0.04, 0).rotateZ(-0.7), horn, 0, 0.13, 0, a);
+  }
+  const legs = [];
+  for (const [x, sd, front] of [[0.36, -1, 1], [0.36, 1, 1], [-0.38, -1, 0], [-0.38, 1, 0]]) {
+    const hip = new THREE.Group(); hip.position.set(x, -0.1, sd * 0.13); body.add(hip);
+    mesh(new THREE.CylinderGeometry(0.05, 0.035, 0.36, 6).translate(0, -0.18, 0), coat, 0, 0, 0, hip);
+    const knee = new THREE.Group(); knee.position.y = -0.36; hip.add(knee);
+    mesh(new THREE.CylinderGeometry(0.028, 0.02, 0.36, 6).translate(0, -0.18, 0), coat, 0, 0, 0, knee);
+    mesh(new THREE.SphereGeometry(0.026, 6, 5), dark, 0, -0.36, 0, knee);                                       // hoof
+    legs.push({ hip, knee, front, ph: front ? 0 : Math.PI * 0.8 });
+  }
+  root.visible = false; scene.add(root);
+
+  const A = { p: new V3(), t: new V3(), r: new V3() }, from = new V3(), to = new V3();
+  let t = -1, T = 0, groundY = (x, z) => { const nr = nearRoad(x, z); return nr && nr.d < 6.8 ? nr.y : meshH(x, z); };
+  let next = 0;
+  const plan = () => { next = (20 + Math.random() * 20) * 60; };      // 20 to 40 minutes of riding: about once in half an hour
+  plan();
+  const go = () => {
+    if (t >= 0) return;
+    at(st.s + 42 + Math.random() * 10, A);                             // ahead of the rider, from one side of the road to the other
+    const sd = Math.random() < 0.5 ? 1 : -1, w = 12;
+    from.copy(A.p).addScaledVector(A.r, sd * w).addScaledVector(A.t, -2);
+    to.copy(A.p).addScaledVector(A.r, -sd * w).addScaledVector(A.t, 3);
+    root.rotation.y = -Math.atan2(to.z - from.z, to.x - from.x);
+    T = 2.6; t = 0; root.visible = true; plan();
+  };
+  addEventListener('keydown', e => { if ((e.key === 'd' || e.key === 'D') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest?.('input, select, textarea')) go(); });
+  return {
+    go,
+    update(dt) {
+      if (t < 0) { if (REC.state === 'riding' && (next -= dt) <= 0) go(); return; }
+      t += dt; const f = Math.min(1, t / T);
+      // run up (0-35 %), the leap over the road (35-70 %), run off; the leap is a 1.5 m arc
+      root.position.lerpVectors(from, to, f);
+      const g = groundY(root.position.x, root.position.z), j = f > 0.35 && f < 0.7 ? (f - 0.35) / 0.35 : -1;
+      root.position.y = g + (j >= 0 ? 6 * j * (1 - j) : Math.abs(Math.sin(t * 14)) * 0.12);   // 1.5 m at the top of the leap; a bob while running
+      body.rotation.z = j >= 0 ? 0.45 * Math.cos(j * Math.PI) : Math.sin(t * 14) * 0.06;     // nose up taking off, down landing
+      for (const L of legs) {
+        if (j >= 0) { L.hip.rotation.z = L.front ? 1.1 : -1.0; L.knee.rotation.z = L.front ? -1.6 : 0.5; }   // stretched out over the road
+        else { const s = Math.sin(t * 14 + L.ph); L.hip.rotation.z = s * 0.7; L.knee.rotation.z = -Math.max(0, -s) * 1.2 * (L.front ? 1 : -0.6); }
+      }
+      if (f >= 1) { t = -1; root.visible = false; }
+    },
+  };
+})();
+st.deer = deer;
+
 /* ---------- course map: the whole road seen from above, north up, with where the rider is now ---------- */
 const map = (() => {
   const cv = $('map'), S = 170, dpr = Math.min(devicePixelRatio || 1, 2), g = cv.getContext('2d');
@@ -2505,6 +2571,7 @@ function tick() {
   if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   stepWeather(dt);
+  deer.update(dt);
   rainU.uVel.value.copy(pose.t).multiplyScalar(st.v);
 
   // sun shadow box travels with the rider, pushed forward into the view
