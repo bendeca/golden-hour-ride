@@ -2299,6 +2299,9 @@ function startAudio() {
 addEventListener('pointerdown', startAudio); addEventListener('keydown', startAudio);
 
 /* ---------- ride ---------- */
+// INERTIA: the share of the mass that resists speeding up and slowing down. All of it (1) is true to the road but
+// feels sluggish indoors, with no wind or road to feel; 0.35 keeps the same top speeds and gets there about three times sooner.
+const INERTIA = 0.35;
 const MASS = 80, LANE = (COURSES[COURSE] && COURSES[COURSE].left ? -1 : 1) * 1.75, clock = new THREE.Clock();   // keep right, except on English roads
 const pose = mkPose(), ahead = mkPose(), probe = mkPose(), look = new V3(), sunNdc = new V3(), fwd = new V3();
 /* ---------- course map: the whole road seen from above, north up, with where the rider is now ---------- */
@@ -2390,7 +2393,7 @@ function tick() {
   // Descents count half, and above 54 km/h the rider feathers the brakes, so speed does not run away downhill.
   const v = st.v, slope = pose.t.y > 0 ? pose.t.y : pose.t.y * 0.5, brake = v > 15 ? MASS * 0.5 * (v - 15) : 0;
   const force = st.power / Math.max(v, 2) - MASS * 9.81 * (slope + 0.004) - 0.5 * 1.2 * 0.32 * v * v - brake;
-  st.v = Math.max(0.5, v + force / MASS * dt);
+  st.v = Math.max(0.5, v + force / (MASS * INERTIA) * dt);   // speed answers the watts within a few seconds, not a minute
   if (SCENERY !== null) {
     st.v = v + (5 - v) * Math.min(1, dt);                 // a steady 18 km/h, whatever the gradient
     scene_t += dt;
