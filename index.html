@@ -2391,33 +2391,96 @@ const MASS = 80, LANE = (COURSES[COURSE] && COURSES[COURSE].left ? -1 : 1) * 1.7
 const pose = mkPose(), ahead = mkPose(), probe = mkPose(), look = new V3(), sunNdc = new V3(), fwd = new V3();
 /* ---------- easter egg: now and then a roe deer bounds across the road ahead (about once in 30 minutes; or press D) ---------- */
 const deer = (() => {
-  const coat = new THREE.MeshStandardMaterial({ color: 0x8b5a32, roughness: 0.9 }), pale = new THREE.MeshStandardMaterial({ color: 0xe9ddc8, roughness: 0.9 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c12, roughness: 0.7 }), horn = new THREE.MeshStandardMaterial({ color: 0x6b5640, roughness: 0.8 });
+  // Textures, painted here: a winter coat (late in the year roe deer turn grey-brown), darker along the back and pale
+  // underneath; short strokes of hair, which also give the surface its relief (bump map).
+  const furTex = (kind) => {                             // 'body': shaded back to belly; 'limb': the plain coat; 'white'
+    const [c, g] = canvas2d(256, 256), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+    const PALE = [226, 216, 200], FLANK = [128, 109, 90], BACK = [90, 75, 62];
+    for (let x = 0; x < 256; x++) {                        // across: around the body (u); along: head to tail (v)
+      const up = kind === 'body' ? Math.cos(2 * Math.PI * (x / 256 - 0.75)) : 0.15;    // 1 along the back, -1 under the belly
+      const m = kind === 'white' ? [238, 232, 222] : mix(mix(PALE, FLANK, smooth(-0.75, -0.35, up)), BACK, smooth(0.1, 1, up));
+      g.fillStyle = `rgb(${m.map(Math.round).join(',')})`; g.fillRect(x, 0, 1, 256);
+    }
+    for (let i = 0; i < 5200; i++) {                      // hair: short strokes lying back along the body
+      const x = rnd() * 256, y = rnd() * 256, l = 4 + rnd() * 7, d = (rnd() - 0.5) * 60;
+      g.strokeStyle = `rgba(${d > 0 ? '255,245,230' : '20,12,6'},${0.08 + rnd() * 0.12})`; g.lineWidth = 0.8 + rnd();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 2, y + l); g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    const bump = new THREE.CanvasTexture(c); bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+    return [t, bump];
+  };
+  const [bodyT, bodyB] = furTex('body'), [limbT, limbB] = furTex('limb'), [whiteT, whiteB] = furTex('white');
+  const coat = new THREE.MeshStandardMaterial({ map: bodyT, bumpMap: bodyB, bumpScale: 0.6, roughness: 0.95 });
+  const limb = new THREE.MeshStandardMaterial({ map: limbT, bumpMap: limbB, bumpScale: 0.5, roughness: 0.95 });
+  const shin = new THREE.MeshStandardMaterial({ map: limbT, bumpMap: limbB, bumpScale: 0.4, roughness: 0.9, color: 0x9a8c80 });   // darker lower legs
+  const pale = new THREE.MeshStandardMaterial({ map: whiteT, bumpMap: whiteB, bumpScale: 0.4, roughness: 0.95 });   // rump patch and chin, white with hair
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.45 }), horn = new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.8 });
   const mesh = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = 0.78;     // a roe deer, facing +x: 1.1 m long, 0.75 m at the shoulder
-  mesh(new THREE.SphereGeometry(0.5, 14, 10).scale(1.15, 0.52, 0.44), coat, 0, 0, 0, body);
-  mesh(new THREE.SphereGeometry(0.2, 10, 8).scale(1, 0.75, 0.9), pale, -0.5, -0.02, 0, body);                  // the white rump patch
-  const neck = new THREE.Group(); neck.position.set(0.42, 0.12, 0); neck.rotation.z = -0.75; body.add(neck);
-  mesh(new THREE.CylinderGeometry(0.075, 0.11, 0.48, 8).translate(0, 0.22, 0), coat, 0, 0, 0, neck);
-  const head = new THREE.Group(); head.position.set(0, 0.46, 0); head.rotation.z = 0.95; neck.add(head);
-  mesh(new THREE.SphereGeometry(0.1, 10, 8).scale(1.5, 0.85, 0.8), coat, 0.06, 0, 0, head);
-  mesh(new THREE.ConeGeometry(0.055, 0.14, 8).rotateZ(-Math.PI / 2), coat, 0.21, -0.02, 0, head);
-  mesh(new THREE.SphereGeometry(0.03, 6, 5), dark, 0.28, -0.02, 0, head);                                       // nose
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = 0.78;     // a roe deer, facing +x: 1.2 m long, 0.75 m at the shoulder
+  {  // the body: turned from a profile (rump at the back, deep chest at the front), narrowed side to side, chest dropped
+    const prof = [[0.01, -0.62], [0.14, -0.58], [0.21, -0.48], [0.225, -0.32], [0.2, -0.12], [0.215, 0.06], [0.255, 0.24], [0.26, 0.36], [0.22, 0.48], [0.12, 0.57], [0.01, 0.6]];
+    const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 22).rotateZ(-Math.PI / 2).scale(1, 1, 0.74);
+    const pp = g.attributes.position;
+    for (let i = 0; i < pp.count; i++) {
+      const x = pp.getX(i), y = pp.getY(i);
+      pp.setY(i, y < 0 ? y * (1 + 0.32 * smooth(-0.2, 0.35, x)) : y * 0.9);      // deeper below the chest, a flatter back
+    }
+    g.computeVertexNormals(); mesh(g, coat, 0, 0, 0, body);
+    mesh(new THREE.SphereGeometry(0.17, 14, 10).scale(0.42, 0.95, 1.05), pale, -0.585, 0.0, 0, body);     // the white rump patch
+  }
+  const neck = new THREE.Group(); neck.position.set(0.38, 0.06, 0); neck.rotation.z = -0.62; body.add(neck);
+  mesh(new THREE.CylinderGeometry(0.08, 0.15, 0.44, 12).translate(0, 0.2, 0), limb, 0, 0, 0, neck);           // shorter and thicker, sunk into the chest
+  const head = new THREE.Group(); head.position.set(0, 0.4, 0); head.rotation.z = 0.72; neck.add(head);
+  mesh(new THREE.SphereGeometry(0.1, 12, 10).scale(1.35, 0.9, 0.82), limb, 0.03, 0, 0, head);
+  mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.16, 10).rotateZ(-Math.PI / 2), limb, 0.17, -0.02, 0, head);   // muzzle, narrowing to the nose
+  mesh(new THREE.SphereGeometry(0.03, 8, 6).scale(0.7, 0.8, 1.2), dark, 0.25, -0.012, 0, head);                 // black nose
+  mesh(new THREE.SphereGeometry(0.045, 8, 6).scale(1.2, 0.6, 1), pale, 0.19, -0.065, 0, head);                   // white chin
   for (const sd of [-1, 1]) {
-    mesh(new THREE.SphereGeometry(0.018, 6, 5), dark, 0.11, 0.04, sd * 0.07, head);                             // eyes
-    mesh(new THREE.ConeGeometry(0.045, 0.14, 6).rotateX(sd * 0.5), coat, -0.03, 0.12, sd * 0.07, head);         // ears
-    const a = mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5).translate(0, 0.11, 0), horn, 0.0, 0.08, sd * 0.035, head);   // a young buck's antlers
-    a.rotation.x = sd * 0.15; mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.08, 4).translate(0, 0.04, 0).rotateZ(-0.7), horn, 0, 0.13, 0, a);
+    mesh(new THREE.SphereGeometry(0.02, 8, 6), dark, 0.09, 0.035, sd * 0.072, head);                             // eyes
+    const ear = mesh(new THREE.ConeGeometry(0.048, 0.15, 8).scale(1, 1, 0.45), limb, -0.04, 0.11, sd * 0.07, head);
+    ear.rotation.x = sd * 0.55; ear.rotation.z = 0.15;
+    mesh(new THREE.ConeGeometry(0.03, 0.11, 6).scale(1, 1, 0.3), pale, 0.006, -0.005, 0, ear);                  // pale inside
+    const a = mesh(new THREE.CylinderGeometry(0.011, 0.02, 0.2, 6).translate(0, 0.1, 0), horn, -0.01, 0.08, sd * 0.035, head);   // a young buck's antlers: beam and two tines
+    a.rotation.x = sd * 0.13; a.rotation.z = 0.12;
+    mesh(new THREE.CylinderGeometry(0.007, 0.011, 0.07, 5).translate(0, 0.035, 0).rotateZ(-0.8), horn, 0, 0.1, 0, a);
+    mesh(new THREE.CylinderGeometry(0.007, 0.011, 0.06, 5).translate(0, 0.03, 0).rotateZ(0.9), horn, 0, 0.15, 0, a);
   }
+  // legs: three joints each. Front: shoulder, elbow, knee (the carpus, folding backwards). Hind: hip, stifle, hock (the
+  // ankle, high up and pointing back). Each segment hangs down from its joint; r holds the standing angles.
+  const seg = (parent, len, r0, r1, mat) => { mesh(new THREE.CylinderGeometry(r0, r1, len, 9).translate(0, -len / 2, 0), mat, 0, 0, 0, parent);
+    mesh(new THREE.SphereGeometry(r1 * 1.05, 8, 6), mat, 0, -len, 0, parent); const j = new THREE.Group(); j.position.y = -len; parent.add(j); return j; };
   const legs = [];
-  for (const [x, sd, front] of [[0.36, -1, 1], [0.36, 1, 1], [-0.38, -1, 0], [-0.38, 1, 0]]) {
-    const hip = new THREE.Group(); hip.position.set(x, -0.1, sd * 0.13); body.add(hip);
-    mesh(new THREE.CylinderGeometry(0.05, 0.035, 0.36, 6).translate(0, -0.18, 0), coat, 0, 0, 0, hip);
-    const knee = new THREE.Group(); knee.position.y = -0.36; hip.add(knee);
-    mesh(new THREE.CylinderGeometry(0.028, 0.02, 0.36, 6).translate(0, -0.18, 0), coat, 0, 0, 0, knee);
-    mesh(new THREE.SphereGeometry(0.026, 6, 5), dark, 0, -0.36, 0, knee);                                       // hoof
-    legs.push({ hip, knee, front, ph: front ? 0 : Math.PI * 0.8 });
+  for (const [front, sd] of [[1, -1], [1, 1], [0, -1], [0, 1]]) {
+    const top = new THREE.Group(); body.add(top);
+    if (front) {
+      top.position.set(0.34, -0.06, sd * 0.11);
+      const elbow = seg(top, 0.26, 0.075, 0.05, limb), knee = seg(elbow, 0.24, 0.042, 0.03, limb), foot = seg(knee, 0.22, 0.024, 0.02, shin);
+      mesh(new THREE.ConeGeometry(0.026, 0.05, 6).rotateZ(Math.PI), dark, 0.008, -0.01, 0, foot);              // hoof
+      legs.push({ front, j: [top, elbow, knee], r: [-0.1, 0.1, 0], ph: sd < 0 ? 0 : 0.5 });
+    } else {
+      top.position.set(-0.38, -0.02, sd * 0.11);
+      mesh(new THREE.SphereGeometry(0.11, 12, 10).scale(1.1, 1.35, 0.7), limb, 0.04, -0.03, -sd * 0.015, top);   // the haunch, sunk into the body
+      const stifle = seg(top, 0.3, 0.09, 0.05, limb), hock = seg(stifle, 0.3, 0.045, 0.03, limb), foot = seg(hock, 0.23, 0.026, 0.021, shin);
+      mesh(new THREE.ConeGeometry(0.027, 0.05, 6).rotateZ(Math.PI), dark, 0.008, -0.01, 0, foot);
+      legs.push({ front, j: [top, stifle, hock], r: [0.35, -0.95, 0.6], ph: Math.PI * 0.8 + (sd < 0 ? 0 : 0.5) });
+    }
   }
+  // the legs at time t: galloping, or (j from 0 to 1) in the leap, front legs reaching forward and hind legs pushing off behind
+  const poseLegs = (t, j) => {
+    for (const L of legs) {
+      const [a, b, c] = L.j;
+      if (j >= 0) {
+        if (L.front) { a.rotation.z = 1.15 - 0.25 * j; b.rotation.z = -0.15; c.rotation.z = -0.25 - 0.5 * j; }
+        else { a.rotation.z = -0.95 + 0.35 * j; b.rotation.z = 0.25; c.rotation.z = -0.1 + 0.4 * j; }
+      } else {
+        const s = Math.sin(t * 14 + L.ph), lift = Math.max(0, -s);
+        if (L.front) { a.rotation.z = L.r[0] + s * 0.7; b.rotation.z = L.r[1] - lift * 0.25; c.rotation.z = L.r[2] - lift * 1.5; }
+        else { a.rotation.z = L.r[0] + s * 0.6; b.rotation.z = L.r[1] - lift * 0.45; c.rotation.z = L.r[2] + lift * 0.9; }
+      }
+    }
+  };
+  poseLegs(0, -1);
   root.visible = false; scene.add(root);
 
   const A = { p: new V3(), t: new V3(), r: new V3() }, from = new V3(), to = new V3();
@@ -2445,10 +2508,7 @@ const deer = (() => {
       const g = groundY(root.position.x, root.position.z), j = f > 0.35 && f < 0.7 ? (f - 0.35) / 0.35 : -1;
       root.position.y = g + (j >= 0 ? 6 * j * (1 - j) : Math.abs(Math.sin(t * 14)) * 0.12);   // 1.5 m at the top of the leap; a bob while running
       body.rotation.z = j >= 0 ? 0.45 * Math.cos(j * Math.PI) : Math.sin(t * 14) * 0.06;     // nose up taking off, down landing
-      for (const L of legs) {
-        if (j >= 0) { L.hip.rotation.z = L.front ? 1.1 : -1.0; L.knee.rotation.z = L.front ? -1.6 : 0.5; }   // stretched out over the road
-        else { const s = Math.sin(t * 14 + L.ph); L.hip.rotation.z = s * 0.7; L.knee.rotation.z = -Math.max(0, -s) * 1.2 * (L.front ? 1 : -0.6); }
-      }
+      poseLegs(t, j);
       if (f >= 1) { t = -1; root.visible = false; }
     },
   };
